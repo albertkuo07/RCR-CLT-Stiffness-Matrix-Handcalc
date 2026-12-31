@@ -5,7 +5,7 @@
 % 5 assumptions are made here
 % 1. These plates are infinitesimally thin (can be treated as a 2d surface)
 % 2. Perfect bonds between layers; Continuous displacements across ply interfaces
-% 3. Kirchhoff Hypothesis: A line that is originally straight and perpendicular to the middle plane of a plate remains straight and normal to the deformed middle surface 
+% 3. Kirchhoff Hypothesis: A line that was originally straight and perpendicular to the middle plane of a plate remains straight and normal to the deformed middle surface 
 % 4. Out of plane stress are 0 in each ply
 % TLDR: Gamma(1,3) and Gamma(2,3) = 0; Sigma(3) = 0
 % 5. Each play follows Hook's Law, linear relationship
@@ -22,10 +22,10 @@ b        = 5.75;    % in, span
 sweepDeg = 45;      % deg, LE sweep
 
 % Applied Loads
-Fn      = 76.0;     % lbf, normal force, +z
-Fax     = 5.90;     % lbf, axial (drag) force, +y
-MrootY  = 178.83;   % lbf*in, root bending moment from Fn (+y)
-MrootZ  = 13.878;   % lbf*in, root moment from Fax (+z)
+Fn      = 47;     % lbf, normal force, +z
+Fax     = 7.8;     % lbf, axial (drag) force, +y
+MrootY  = 110.5;   % lbf*in, root bending moment from Fn (+y)
+MrootZ  = 8.605;   % lbf*in, root moment from Fax (+z)
 eOffset = 0;        % in
 applyInPlaneMoment = false;
 
@@ -49,6 +49,7 @@ Vmax            = 761.15;  % ft/s, maximum velocity
 hMax            = 2239.60; % ft,   altitude at max velocity
 p0              = 14.696;  % psi,  sea-level standard static pressure
 GEfactor        = 1;
+GEuser          = 1900000;
 flutterSFmin    = 3;       % minimum required flutter safety factor  (Vflutter / Vmax)
 flutterSFtarget = 4;       % preferred flutter safety factor
 
@@ -204,29 +205,36 @@ tc    = Htot / cr;                       % thickness / root chord
 Geq   = 12 * stiffRows(:,9) / Htot^3;    % psi (low, nominal, high), from D66
 Xpar  = 39.3 * AR^3 / (tc^3 * (AR + 2)); % psi, NACA "X" parameter
 den   = Xpar * (taper + 1) / 2 * (Pair / p0);
-GE    = GEfactor * Geq;                  % psi, design G_E
-Vf    = aSound * sqrt(GE ./ den);        % ft/s
-flutterSF = Vf / Vmax;                   % flutter safety factor
+GEclt = GEfactor * Geq;
+Vfclt = aSound * sqrt(GEclt ./ den);
+SFclt = Vfclt / Vmax;
+Vfuser = aSound * sqrt(GEuser / den);
+SFuser = Vfuser / Vmax;
 
 % Both G_E conventions side by side
 SF_airfoil = aSound * sqrt(Geq ./ den) / Vmax;         % G_E = Geq
 SF_plate   = aSound * sqrt(2 * Geq ./ den) / Vmax;     % G_E = 2*Geq
 
-flutVerdict = strings(3,1);
-for ci = 1:3
-    if flutterSF(ci) >= flutterSFtarget
-        flutVerdict(ci) = string(sprintf('PASS (>= %g)', flutterSFtarget));
-    elseif flutterSF(ci) >= flutterSFmin
-        flutVerdict(ci) = string(sprintf('PASS (>= %g only)', flutterSFmin));
+allGE = [GEclt; GEuser];
+allVf = [Vfclt; Vfuser];
+allSF = [SFclt; SFuser];
+allCases = ["Low (CLT)"; "Nominal (CLT)"; "High (CLT)"; "User Input"];
+allVerdict = strings(4,1);
+for ci = 1:4
+    if allSF(ci) >= flutterSFtarget
+        allVerdict(ci) = string(sprintf('PASS (>= %g)', flutterSFtarget));
+    elseif allSF(ci) >= flutterSFmin
+        allVerdict(ci) = string(sprintf('PASS (>= %g only)', flutterSFmin));
     else
-        flutVerdict(ci) = string(sprintf('FAIL (< %g)', flutterSFmin));
+        allVerdict(ci) = string(sprintf('FAIL (< %g)', flutterSFmin));
     end
 end
 
 fprintf('Flutter Check (NACA TN 4197)\n');
 fprintf('Flight condition: altitude %g ft, a = %.1f ft/s, p = %.2f psi (p0 = %.3f psi), Vmax = %.1f ft/s (Mach %.2f)\n', hMax, aSound, Pair, p0, Vmax, Vmax/aSound);
+fprintf('G_E source: CLT, G_E = %g x Geq, plus user-supplied value\n', GEfactor);
 fprintf('A = %.3f | lambda = %.3f | thickness = %.3f in | t/c (root) = %.4f | X = %.3e psi | mid-chord sweep = %.1f deg\n', AR, taper, Htot, tc, Xpar, midSweep);
-flutT = table(caseNames(:), round(GE/1e6, 2), round(Vf), round(Vf/aSound, 2), repmat(round(Vmax), 3, 1), round(flutterSF, 2), flutVerdict, ...
+flutT = table(allCases, round(allGE/1e6, 2), round(allVf), round(allVf/aSound, 2), repmat(round(Vmax), 4, 1), round(allSF, 2), allVerdict, ...
     'VariableNames', {'Case', 'GE_Msi', 'Vflutter_fts', 'Vflutter_Mach', 'Vmax_fts', 'Flutter_SF', 'Verdict'});
 disp(flutT);
 
